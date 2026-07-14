@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>レトロスペクティブ ボード</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen p-4">
+<div class="max-w-5xl mx-auto">
+  <h1 class="text-3xl font-bold text-center text-purple-400 mb-1">レトロスペクティブ ボード</h1>
+  <p class="text-center text-gray-400 text-sm mb-6">KPT / 4Ls / Mad-Sad-Glad · チームレビュー</p>
+
+  <!-- テンプレート選択 -->
+  <div class="flex gap-3 mb-6 justify-center flex-wrap">
+    <button class="tmpl-btn selected bg-purple-600 text-white px-5 py-2 rounded-xl font-semibold" data-tmpl="kpt">KPT</button>
+    <button class="tmpl-btn bg-gray-700 hover:bg-gray-600 text-white px-5 py-2 rounded-xl font-semibold" data-tmpl="4ls">4Ls</button>
+    <button class="tmpl-btn bg-gray-700 hover:bg-gray-600 text-white px-5 py-2 rounded-xl font-semibold" data-tmpl="msg">Mad-Sad-Glad</button>
+  </div>
+
+  <!-- ボード -->
+  <div id="board" class="grid gap-4 mb-6"></div>
+
+  <!-- アクション -->
+  <div class="flex gap-3 justify-center flex-wrap mb-8">
+    <button id="export-btn" class="bg-purple-500 hover:bg-purple-400 text-white px-6 py-2 rounded-xl font-semibold transition" aria-label="Markdown出力">📋 Markdown 出力</button>
+    <button id="clear-btn" class="bg-gray-600 hover:bg-gray-500 text-white px-6 py-2 rounded-xl font-semibold transition" aria-label="ボードをクリア">🗑 ボードをクリア</button>
+    <button id="save-btn" class="bg-green-600 hover:bg-green-500 text-white px-6 py-2 rounded-xl font-semibold transition" aria-label="保存">💾 保存</button>
+  </div>
+
+  <!-- Markdown出力 -->
+  <div id="export-area" class="hidden bg-gray-800 rounded-xl p-4 mb-6">
+    <div class="flex justify-between items-center mb-2">
+      <h3 class="text-sm font-semibold text-gray-400">Markdown</h3>
+      <button id="copy-md-btn" class="text-xs bg-purple-600 hover:bg-purple-500 text-white px-3 py-1 rounded transition" aria-label="コピー">コピー</button>
+    </div>
+    <pre id="markdown-output" class="text-xs text-gray-300 whitespace-pre-wrap font-mono"></pre>
+  </div>
+
+  <!-- 履歴 -->
+  <div id="history-section" class="hidden">
+    <h2 class="text-lg font-semibold text-gray-400 mb-3">過去の記録（最新3件）</h2>
+    <div id="history-list" class="space-y-3"></div>
+  </div>
+</div>
+
+<script>
+const TEMPLATES = {
+  kpt: {
+    name: 'KPT',
+    sections: [
+      { id:'keep', label:'Keep ✅', desc:'続けること', color:'bg-green-900/40 border-green-700', noteColor:'bg-green-800/60' },
+      { id:'problem', label:'Problem ⚠️', desc:'問題点', color:'bg-red-900/40 border-red-700', noteColor:'bg-red-800/60' },
+      { id:'try', label:'Try 🚀', desc:'試すこと', color:'bg-blue-900/40 border-blue-700', noteColor:'bg-blue-800/60' },
+    ]
+  },
+  '4ls': {
+    name: '4Ls',
+    sections: [
+      { id:'liked', label:'Liked 💙', desc:'良かった', color:'bg-blue-900/40 border-blue-700', noteColor:'bg-blue-800/60' },
+      { id:'learned', label:'Learned 📚', desc:'学んだ', color:'bg-yellow-900/40 border-yellow-700', noteColor:'bg-yellow-800/60' },
+      { id:'lacked', label:'Lacked 😟', desc:'足りなかった', color:'bg-orange-900/40 border-orange-700', noteColor:'bg-orange-800/60' },
+      { id:'longed', label:'Longed for 🌟', desc:'欲しかった', color:'bg-purple-900/40 border-purple-700', noteColor:'bg-purple-800/60' },
+    ]
+  },
+  msg: {
+    name: 'Mad-Sad-Glad',
+    sections: [
+      { id:'mad', label:'Mad 😠', desc:'怒り・フラストレーション', color:'bg-red-900/40 border-red-700', noteColor:'bg-red-800/60' },
+      { id:'sad', label:'Sad 😢', desc:'残念・悲しい', color:'bg-indigo-900/40 border-indigo-700', noteColor:'bg-indigo-800/60' },
+      { id:'glad', label:'Glad 😊', desc:'嬉しい・良かった', color:'bg-green-900/40 border-green-700', noteColor:'bg-green-800/60' },
+    ]
+  }
+};
+
+let currentTmpl = 'kpt';
+let boardData = {};
+
+function initBoard(tmpl) {
+  currentTmpl = tmpl;
+  if (!boardData[tmpl]) {
+    boardData[tmpl] = {};
+    TEMPLATES[tmpl].sections.forEach(s => { boardData[tmpl][s.id] = []; });
+  }
+  renderBoard();
+}
+
+function renderBoard() {
+  const tmpl = TEMPLATES[currentTmpl];
+  const board = document.getElementById('board');
+  const cols = tmpl.sections.length;
+  board.className = `grid gap-4 mb-6 grid-cols-${Math.min(cols,3)}`;
+  board.innerHTML = '';
+
+  tmpl.sections.forEach(sec => {
+    const notes = boardData[currentTmpl][sec.id] || [];
+    const col = document.createElement('div');
+    col.className = `${sec.color} border rounded-xl p-4 min-h-48`;
+    col.innerHTML = `
+      <h2 class="text-lg font-bold mb-1">${sec.label}</h2>
+      <p class="text-xs text-gray-400 mb-3">${sec.desc}</p>
+      <div id="notes-${sec.id}" class="space-y-2 mb-3 min-h-12">
+        ${notes.map((n,i)=>`
+          <div class="${sec.noteColor} rounded-lg p-2 text-sm flex justify-between group">
+            <span class="flex-1">${escHtml(n)}</span>
+            <button class="ml-2 text-gray-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition text-xs" onclick="removeNote('${sec.id}',${i})" aria-label="削除">✕</button>
+          </div>
+        `).join('')}
+      </div>
+      <div class="flex gap-2">
+        <input id="input-${sec.id}" type="text" placeholder="追加..." class="flex-1 bg-gray-700 text-white text-sm rounded-lg p-2 outline-none border border-gray-600 focus:border-purple-400" aria-label="${sec.label}に追加">
+        <button onclick="addNote('${sec.id}')" class="bg-purple-600 hover:bg-purple-500 text-white text-sm px-3 py-1 rounded-lg transition" aria-label="追加">+</button>
+      </div>
+    `;
+    board.appendChild(col);
+
+    col.querySelector(`#input-${sec.id}`).addEventListener('keydown', e => {
+      if (e.key === 'Enter') addNote(sec.id);
+    });
+  });
+}
+
+function escHtml(str) { return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function addNote(secId) {
+  const input = document.getElementById(`input-${secId}`);
+  const val = input.value.trim();
+  if (!val) return;
+  boardData[currentTmpl][secId].push(val);
+  input.value = '';
+  renderBoard();
+}
+
+function removeNote(secId, idx) {
+  boardData[currentTmpl][secId].splice(idx, 1);
+  renderBoard();
+}
+
+document.querySelectorAll('.tmpl-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tmpl-btn').forEach(b => { b.classList.remove('selected','bg-purple-600'); b.classList.add('bg-gray-700'); });
+    btn.classList.add('selected','bg-purple-600'); btn.classList.remove('bg-gray-700');
+    initBoard(btn.dataset.tmpl);
+  });
+});
+
+document.getElementById('export-btn').addEventListener('click', () => {
+  const tmpl = TEMPLATES[currentTmpl];
+  let md = `# レトロスペクティブ - ${tmpl.name}\n\n日時: ${new Date().toLocaleDateString('ja-JP')}\n\n`;
+  tmpl.sections.forEach(s => {
+    const notes = boardData[currentTmpl][s.id] || [];
+    md += `## ${s.label}\n`;
+    notes.forEach(n => { md += `- ${n}\n`; });
+    md += '\n';
+  });
+  document.getElementById('markdown-output').textContent = md;
+  document.getElementById('export-area').classList.remove('hidden');
+});
+
+document.getElementById('copy-md-btn').addEventListener('click', () => {
+  navigator.clipboard.writeText(document.getElementById('markdown-output').textContent);
+  document.getElementById('copy-md-btn').textContent = '✓ コピー済み';
+  setTimeout(() => { document.getElementById('copy-md-btn').textContent = 'コピー'; }, 2000);
+});
+
+document.getElementById('clear-btn').addEventListener('click', () => {
+  if (!confirm('このボードをクリアしますか？')) return;
+  TEMPLATES[currentTmpl].sections.forEach(s => { boardData[currentTmpl][s.id] = []; });
+  renderBoard();
+});
+
+document.getElementById('save-btn').addEventListener('click', () => {
+  const saved = JSON.parse(localStorage.getItem('retro-history') || '[]');
+  saved.unshift({ date: new Date().toISOString(), tmpl: currentTmpl, data: JSON.parse(JSON.stringify(boardData[currentTmpl])) });
+  localStorage.setItem('retro-history', JSON.stringify(saved.slice(0,3)));
+  renderHistory();
+  document.getElementById('save-btn').textContent = '✓ 保存済み';
+  setTimeout(() => { document.getElementById('save-btn').textContent = '💾 保存'; }, 2000);
+});
+
+function renderHistory() {
+  const saved = JSON.parse(localStorage.getItem('retro-history') || '[]');
+  if (saved.length === 0) return;
+  document.getElementById('history-section').classList.remove('hidden');
+  document.getElementById('history-list').innerHTML = saved.map((item,idx) => {
+    const tmpl = TEMPLATES[item.tmpl];
+    const sections = tmpl.sections.map(s => {
+      const notes = item.data[s.id] || [];
+      return notes.length > 0 ? `<b>${s.label}</b>: ${notes.map(escHtml).join(', ')}` : '';
+    }).filter(Boolean).join(' | ');
+    return `<div class="bg-gray-800 rounded-xl p-4">
+      <div class="flex justify-between items-center mb-1">
+        <span class="text-purple-300 font-semibold text-sm">${tmpl.name} — ${new Date(item.date).toLocaleDateString('ja-JP')}</span>
+        <button onclick="loadHistory(${idx})" class="text-xs bg-gray-600 hover:bg-gray-500 text-white px-2 py-0.5 rounded">読み込み</button>
+      </div>
+      <p class="text-xs text-gray-400">${sections || '(空)'}</p>
+    </div>`;
+  }).join('');
+}
+
+function loadHistory(idx) {
+  const saved = JSON.parse(localStorage.getItem('retro-history') || '[]');
+  const item = saved[idx];
+  currentTmpl = item.tmpl;
+  boardData[currentTmpl] = JSON.parse(JSON.stringify(item.data));
+  document.querySelectorAll('.tmpl-btn').forEach(b => {
+    b.classList.remove('selected','bg-purple-600'); b.classList.add('bg-gray-700');
+    if (b.dataset.tmpl === currentTmpl) { b.classList.add('selected','bg-purple-600'); b.classList.remove('bg-gray-700'); }
+  });
+  renderBoard();
+}
+
+initBoard('kpt');
+renderHistory();
+</script>
+</body>
+</html>
